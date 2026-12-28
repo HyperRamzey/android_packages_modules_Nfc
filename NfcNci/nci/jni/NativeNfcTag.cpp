@@ -87,6 +87,15 @@ static bool sCheckNdefCapable = false;  // whether tag has NDEF capability
 static tNFA_HANDLE sNdefTypeHandlerHandle = NFA_HANDLE_INVALID;
 static tNFA_INTF_TYPE sCurrentRfInterface = NFA_INTERFACE_ISO_DEP;
 static tNFA_INTF_TYPE sCurrentActivatedProtocl = NFA_INTERFACE_ISO_DEP;
+// RF interface MIFARE Classic is used on. Samsung S.LSI controllers report
+// MIFARE Classic as protocol 0x81 but activate it on their own vendor
+// interface 0x80, and they accept a select for interface 0x81 without ever
+// activating the tag again, so the tag was lost before any app saw it. Stay
+// on the vendor interface the controller picked; on NXP (0x80/0x80) and
+// Broadcom (0x81/0x81) chips this is the same interface as before.
+// Zero-initialized so we do not run a dynamic global constructor reading
+// NFA_INTERFACE_MIFARE (0xFF) before libnfc-nci.conf is loaded.
+static tNFA_INTF_TYPE sMifareRfInterface = 0;
 static uint8_t sCurrentActivatedMode = 0;
 static std::vector<uint8_t> sRxDataBuffer;
 static tNFA_STATUS sRxDataStatus = NFA_STATUS_OK;
@@ -250,6 +259,14 @@ void nativeNfcTag_setTransceiveFlag(bool state) {
  *******************************************************************************/
 void nativeNfcTag_setActivatedRfProtocol(tNFA_INTF_TYPE rfProtocol) {
   sCurrentActivatedProtocl = rfProtocol;
+  if (rfProtocol == NFC_PROTOCOL_MIFARE &&
+      sCurrentRfInterface >= NCI_INTERFACE_FIRST_VS) {
+    sMifareRfInterface = sCurrentRfInterface;
+  }
+}
+
+tNFA_INTF_TYPE nativeNfcTag_getMifareRfInterface() {
+  return sMifareRfInterface ? sMifareRfInterface : NFA_INTERFACE_MIFARE;
 }
 
 /*******************************************************************************
@@ -593,7 +610,7 @@ static jint nativeNfcTag_doConnect(JNIEnv*, jobject, jint targetIdx,
       sCurrentConnectedTargetType == TARGET_TYPE_ISO14443_3B ||
       sCurrentConnectedTargetType == TARGET_TYPE_MIFARE_CLASSIC) {
     if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE) {
-      intfType = NFA_INTERFACE_MIFARE;
+      intfType = nativeNfcTag_getMifareRfInterface();
     } else {
       LOG(DEBUG) << StringPrintf(
           "%s: switching to tech=%x need to switch rf intf to frame", __func__,
@@ -841,7 +858,7 @@ static jint nativeNfcTag_doReconnect(JNIEnv*, jobject) {
     retCode = reSelect(NFA_INTERFACE_FRAME, false);
   } else if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE) {
     sCurrentConnectedTargetType = TARGET_TYPE_MIFARE_CLASSIC;
-    retCode = reSelect(NFA_INTERFACE_MIFARE, false);
+    retCode = reSelect(nativeNfcTag_getMifareRfInterface(), false);
   }
 
   // Check what we are connected to

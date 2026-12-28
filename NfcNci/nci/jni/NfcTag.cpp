@@ -1221,6 +1221,10 @@ void NfcTag::selectNextTagIfExists() {
 ** Returns:         Select result
 **
 *******************************************************************************/
+namespace android {
+extern tNFA_INTF_TYPE nativeNfcTag_getMifareRfInterface();
+}  // namespace android
+
 tNFA_STATUS NfcTag::selectTagAtIndex(int index) {
   static const char fn[] = "NfcTag::selectTagAtIndex";
 
@@ -1232,7 +1236,7 @@ tNFA_STATUS NfcTag::selectTagAtIndex(int index) {
   if (mTechLibNfcTypesDiscData[index] == NFA_PROTOCOL_ISO_DEP) {
     rf_intf = NFA_INTERFACE_ISO_DEP;
   } else if (mTechLibNfcTypesDiscData[index] == NFC_PROTOCOL_MIFARE) {
-    rf_intf = NFA_INTERFACE_MIFARE;
+    rf_intf = android::nativeNfcTag_getMifareRfInterface();
   } else
     rf_intf = NFA_INTERFACE_FRAME;
 
