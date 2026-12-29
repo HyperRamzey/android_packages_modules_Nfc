@@ -16,6 +16,7 @@
 
 #include <android-base/logging.h>
 #include <android-base/stringprintf.h>
+#include <atomic>
 #include <errno.h>
 #include <malloc.h>
 #include <nativehelper/ScopedLocalRef.h>
@@ -89,13 +90,13 @@ static tNFA_INTF_TYPE sCurrentRfInterface = NFA_INTERFACE_ISO_DEP;
 static tNFA_INTF_TYPE sCurrentActivatedProtocl = NFA_INTERFACE_ISO_DEP;
 // RF interface MIFARE Classic is used on. Samsung S.LSI controllers report
 // MIFARE Classic as protocol 0x81 but activate it on their own vendor
-// interface 0x80, and they accept a select for interface 0x81 without ever
-// activating the tag again, so the tag was lost before any app saw it. Stay
-// on the vendor interface the controller picked; on NXP (0x80/0x80) and
-// Broadcom (0x81/0x81) chips this is the same interface as before.
-// Zero-initialized so we do not run a dynamic global constructor reading
-// NFA_INTERFACE_MIFARE (0xFF) before libnfc-nci.conf is loaded.
-static tNFA_INTF_TYPE sMifareRfInterface = 0;
+// interface 0x80 (NCI_INTERFACE_FIRST_VS), and they accept a select for
+// interface 0x81 without ever activating the tag again, so the tag was lost
+// before any app saw it. Default to 0x80 (NCI_INTERFACE_FIRST_VS) so cold-start
+// multi-protocol tags select the right interface before any single-protocol
+// activation, and update atomically on NFA_ACTIVATED_EVT if the controller
+// picks another vendor-specific interface (e.g. Broadcom 0x81).
+static std::atomic<uint8_t> sMifareRfInterface{NCI_INTERFACE_FIRST_VS};
 static uint8_t sCurrentActivatedMode = 0;
 static std::vector<uint8_t> sRxDataBuffer;
 static tNFA_STATUS sRxDataStatus = NFA_STATUS_OK;
@@ -261,12 +262,12 @@ void nativeNfcTag_setActivatedRfProtocol(tNFA_INTF_TYPE rfProtocol) {
   sCurrentActivatedProtocl = rfProtocol;
   if (rfProtocol == NFC_PROTOCOL_MIFARE &&
       sCurrentRfInterface >= NCI_INTERFACE_FIRST_VS) {
-    sMifareRfInterface = sCurrentRfInterface;
+    sMifareRfInterface.store(sCurrentRfInterface, std::memory_order_relaxed);
   }
 }
 
 tNFA_INTF_TYPE nativeNfcTag_getMifareRfInterface() {
-  return sMifareRfInterface ? sMifareRfInterface : NFA_INTERFACE_MIFARE;
+  return sMifareRfInterface.load(std::memory_order_relaxed);
 }
 
 /*******************************************************************************
